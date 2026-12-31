@@ -18,10 +18,11 @@
   #intro {
     position: fixed; inset: 0; z-index: 10; display: flex; align-items: center; justify-content: center;
     background: radial-gradient(ellipse at 50% 100%, rgba(45,20,75,.48), rgba(4,6,26,.56) 55%, rgba(3,4,15,.72) 100%);
-    transition: opacity .7s ease;
+    transition: opacity .7s ease, visibility 0s linear .7s;
     overflow-y: auto; -webkit-overflow-scrolling: touch;
   }
-  #intro.hide { opacity: 0; pointer-events: none; }
+  #intro.hide { opacity: 0; pointer-events: none; visibility: hidden; }
+  #intro.hide * { animation-play-state: paused !important; }
   .intro-card { text-align: center; padding: 24px 18px; max-width: 660px; margin: auto; width: 100%; }
   .intro-card > * { animation: rise .8s ease both; }
   .intro-card > *:nth-child(1) { animation-delay: .05s; }
@@ -273,7 +274,6 @@
   .env-btn svg {
     width: 132px; height: 92px; stroke: #ffd88a; stroke-width: 3;
     fill: #241a3d; stroke-linejoin: round; overflow: visible;
-    filter: drop-shadow(0 0 14px rgba(255,200,110,.45));
     transition: transform .2s ease, stroke .3s ease;
   }
   .env-btn:hover svg { transform: translateY(-3px) scale(1.05); stroke: #fff3d6; }
@@ -446,7 +446,6 @@
     background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.22);
     color: #fff; font-size: 18px; cursor: pointer; line-height: 1;
     display: flex; align-items: center; justify-content: center;
-    -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
   }
   #mute svg { width: 20px; height: 20px; display: block; }
   #replay {
@@ -738,11 +737,11 @@
     W = window.innerWidth;
     H = window.innerHeight;
     IS_MOBILE = (Math.min(W, H) < 620) || (window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
-    // Batasi DPR di mobile agar GPU tidak berat / ngframe
-    DPR = Math.min(window.devicePixelRatio || 1, IS_MOBILE ? 1.5 : 2);
-    MAXP = IS_MOBILE ? 1600 : 3400;
-    MAX_SMOKE = IS_MOBILE ? 18 : 42;
-    REFL_STRIPS = IS_MOBILE ? 14 : 26;
+    // Batasi resolusi & jumlah partikel di HP agar tetap mulus
+    DPR = Math.min(window.devicePixelRatio || 1, IS_MOBILE ? 1 : 2);
+    MAXP = IS_MOBILE ? 1000 : 3400;
+    MAX_SMOKE = IS_MOBILE ? 10 : 42;
+    REFL_STRIPS = IS_MOBILE ? 8 : 26;
     cvs.width = Math.round(W * DPR);
     cvs.height = Math.round(H * DPR);
     fx.width = cvs.width;
@@ -753,6 +752,7 @@
     fxx.lineCap = 'round';
     S = clamp(Math.min(W, H) / 860, 0.65, 1.45);
     buildBg();
+    sceneClean = false;
   }
   window.addEventListener('resize', resize);
   window.addEventListener('orientationchange', function () { setTimeout(resize, 120); });
@@ -2056,6 +2056,7 @@
     if (state === 'countdown') return;
     resetShow();
     startMusic(true);
+    last = performance.now();
     state = 'countdown';
     return (async function () {
       var labels = ['3', '2', '1'];
@@ -2257,6 +2258,7 @@
      SATU FRAME
      ============================================================ */
   var last = performance.now();
+  var sceneClean = false;
 
   function stepRocket(r, f, dt) {
     r.px = r.x; r.py = r.y;
@@ -2325,8 +2327,25 @@
 
   function loop(now) {
     requestAnimationFrame(loop);
+    // Batasi ke ~60 fps agar HP layar 90/120 Hz tidak merender dua kali lipat
+    if (now - last < 15) return;
     var dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
     last = now;
+
+    // Saat intro, hitung mundur, atau setelah pertunjukan selesai: tidak ada yang bergerak,
+    // jadi gambar latar sekali saja dan hentikan render berat agar HP tidak ngelag
+    var sceneIdle = state === 'intro' || state === 'countdown' || state === 'end';
+    if (sceneIdle && (state !== 'end' || (particles.length === 0 && rockets.length === 0 && flashes.length === 0 && smoke.length === 0 && fountains.length === 0))) {
+      if (!sceneClean) {
+        fxx.clearRect(0, 0, W, H);
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.globalAlpha = 1;
+        ctx.drawImage(bg, 0, 0, W, H);
+        sceneClean = true;
+      }
+      return;
+    }
+    sceneClean = false;
     var f = dt * 60;
     // Gelombang gerak seluruh formasi teks (kiri-kanan & naik-turun pelan)
     droneOffX = Math.sin(now * 0.00055) * W * 0.032;
