@@ -528,7 +528,7 @@
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l11-6.5a1 1 0 0 0 0-1.72l-11-6.5A1 1 0 0 0 8 5.5z" fill="currentColor"></path></svg>
     </button>
     <p class="tap-hint">Sentuh layar untuk memercikkan kembang api kecil</p>
-    <p class="hint">Jika belum rotate HP, tombol play tidak bisa dipakai · durasi 32 detik</p>
+    <p class="hint">Jika belum rotate HP, tombol play tidak bisa dipakai · putar HP untuk langsung mulai · durasi 32 detik</p>
   </div>
 </div>
 
@@ -2344,6 +2344,15 @@
     function isPortraitBlocked() {
       return window.matchMedia('(max-width: 900px) and (orientation: portrait)').matches;
     }
+    var wasPortraitBlocked = null;
+    function launchShow() {
+      if (state !== 'intro' || introEl.classList.contains('hide')) return;
+      initAudio();
+      if (actx && actx.state === 'suspended') actx.resume();
+      introEl.classList.add('hide');
+      muteBtn.classList.remove('hidden');
+      startShow();
+    }
     function syncPlayLock() {
       var blocked = isPortraitBlocked();
       startBtn.classList.toggle('locked', blocked);
@@ -2351,10 +2360,13 @@
       if (rotateBox) {
         rotateBox.classList.toggle('ready', !blocked);
         rotateBox.textContent = blocked
-          ? 'Rotate layar HP, untuk menyaksikan kejutannya'
+          ? 'Rotate layar HP, kejutan langsung dimulai'
           : 'Tekan play untuk menyaksikan kejutannya';
       }
       if (!blocked && rotateHint) rotateHint.classList.remove('show');
+      // HP baru saja diputar dari vertikal ke horizontal: langsung mulai kejutan
+      if (wasPortraitBlocked === true && !blocked) launchShow();
+      wasPortraitBlocked = blocked;
     }
     window.addEventListener('resize', syncPlayLock);
     window.addEventListener('orientationchange', syncPlayLock);
@@ -2388,12 +2400,7 @@
         if (rotateHint) rotateHint.classList.add('show');
         return;
       }
-      initAudio();
-      if (actx && actx.state === 'suspended') actx.resume();
-
-      introEl.classList.add('hide');
-      muteBtn.classList.remove('hidden');
-      startShow();
+      launchShow();
     });
 
   replayBtn.addEventListener('click', function () {
