@@ -453,6 +453,13 @@
     z-index: 12; padding: 13px 26px; font-size: 16px;
   }
   #replay:hover { transform: translateX(-50%) translateY(-2px) scale(1.03); }
+  #soundHint {
+    position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 14;
+    padding: 8px 16px; border-radius: 999px; white-space: nowrap; pointer-events: none;
+    background: rgba(255,255,255,.12); border: 1px solid rgba(255,255,255,.28);
+    color: #fff; font-size: 12px; letter-spacing: .02em;
+    animation: hintGlow 2s ease-in-out infinite;
+  }
 
   @keyframes rise { from { opacity: 0; transform: translateY(18px); } to { opacity: 1; transform: none; } }
   @keyframes riseIn { to { opacity: 1; transform: none; } }
@@ -542,6 +549,7 @@
 </div>
 
 <button id="replay" class="hidden">Tonton Lagi</button>
+<div id="soundHint" class="hidden">Sentuh layar untuk menyalakan suara</div>
 
 <script>
 (function () {
@@ -1151,8 +1159,6 @@
 
   function playBoom(type, strength, x, big) {
     if (muted) return;
-    // Saat ledakan besar, lagu latar diredam sebentar agar dentuman terdengar jelas
-    if (big) duckMusic(strength);
     // Semua ledakan memakai sampel ledakan dari video dengan volume lebih menggelegar
     if (sampleBufs.boom) {
       var bv = (type === 'heart' ? 0.9 : 1) * (0.75 + 2.0 * strength);
@@ -1358,7 +1364,6 @@
   function bgmVol() { return IS_MOBILE ? 0.26 : 0.32; }
   var bgm        = document.getElementById('bgm');
   var musicFade  = null;
-  var duckTimer  = 0;
 
   function setMusicNote(show) {
     /* catatan musik sudah tidak dipakai, fungsi ini dibiarkan aman */
@@ -1388,17 +1393,7 @@
     } catch (e) { setMusicNote(true); }
   }
 
-  // Redam lagu latar sesaat saat dentuman besar, lalu naikkan lagi perlahan
-  function duckMusic(strength) {
-    if (!bgm || muted) return;
-    var k = clamp(0.35 + (strength || 1) * 0.05, 0.3, 0.6);
-    try { bgm.volume = Math.min(bgm.volume, bgmVol() * k); } catch (e) {}
-    if (duckTimer) clearTimeout(duckTimer);
-    duckTimer = setTimeout(function () {
-      duckTimer = 0;
-      if (state === 'show' || state === 'countdown') fadeMusic(bgmVol(), 700);
-    }, 260);
-  }
+
 
   function stopMusic() {
     if (!bgm) return;
@@ -2368,14 +2363,42 @@
       return window.matchMedia('(max-width: 900px) and (orientation: portrait)').matches;
     }
     var wasPortraitBlocked = null;
+    var soundHintEl = document.getElementById('soundHint');
     function launchShow() {
       if (state !== 'intro' || introEl.classList.contains('hide')) return;
       initAudio();
-      if (actx && actx.state === 'suspended') actx.resume();
+      if (actx && actx.state === 'suspended') {
+        var pr = actx.resume();
+        if (pr && pr.catch) pr.catch(function () {});
+      }
       introEl.classList.add('hide');
       muteBtn.classList.remove('hidden');
       startShow();
+      // Browser HP menahan suara bila pertunjukan mulai tanpa sentuhan (mis. dari memutar HP)
+      if (soundHintEl && (!actx || actx.state !== 'running')) soundHintEl.classList.remove('hidden');
     }
+    // Sentuhan pertama saat pertunjukan berjalan langsung menyalakan suara yang tertahan browser
+    function ensureShowAudio() {
+      if (state !== 'countdown' && state !== 'show') return;
+      initAudio();
+      if (actx && actx.state === 'suspended') {
+        var pr = actx.resume();
+        if (pr && pr.catch) pr.catch(function () {});
+      }
+      if (bgm && !muted && bgm.paused) {
+        try {
+          bgm.muted = false;
+          if (bgm.readyState >= 1 && (bgm.currentTime < 0.5 || bgm.ended)) bgm.currentTime = BGM_OFFSET;
+          var p = bgm.play();
+          if (p && p.catch) p.catch(function () {});
+          fadeMusic(bgmVol(), 350);
+        } catch (e) {}
+      }
+      if (soundHintEl) soundHintEl.classList.add('hidden');
+    }
+    document.addEventListener('pointerdown', ensureShowAudio, true);
+    document.addEventListener('touchstart', ensureShowAudio, true);
+    document.addEventListener('keydown', ensureShowAudio, true);
     function syncPlayLock() {
       var blocked = isPortraitBlocked();
       startBtn.classList.toggle('locked', blocked);
