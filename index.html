@@ -555,8 +555,7 @@
     to:      params.get('to')   || 'Bibill',
     from:    params.get('from') || '',
     year:    params.get('year') || '2027',
-    message: params.get('msg')  ||
-      'Semoga tahun baru ini penuh cahaya, tawa, dan mimpi yang jadi nyata.'
+    message: params.get('msg')  || ''
   };
   var FINALE_AT      = 22.0;  // detik: satu roket besar meluncur & meledak jadi HAPPY NEW YEAR
   var STOP_SPAWN_AT  = 18.8;  // detik: berhenti meluncurkan roket agar langit bersih sebelum ledakan HAPPY NEW YEAR 2027
@@ -566,7 +565,10 @@
       document.title = 'Selamat Tahun Baru ' + CONFIG.year + ' untuk ' + CONFIG.to;
   Array.prototype.forEach.call(document.querySelectorAll('.js-year'), function (el) { el.textContent = CONFIG.year; });
   Array.prototype.forEach.call(document.querySelectorAll('.js-to'),   function (el) { el.textContent = CONFIG.to; });
-  Array.prototype.forEach.call(document.querySelectorAll('.js-msg'),  function (el) { el.textContent = CONFIG.message; });
+  Array.prototype.forEach.call(document.querySelectorAll('.js-msg'),  function (el) {
+    el.textContent = CONFIG.message;
+    if (!CONFIG.message) el.style.display = 'none';
+  });
   var fromEl = document.querySelector('.js-from');
   if (CONFIG.from) { fromEl.textContent = '— ' + CONFIG.from; } else { fromEl.style.display = 'none'; }
 
@@ -758,6 +760,7 @@
      SUARA (ledakan, reverb luar ruang, crowd ambience)
      ============================================================ */
   var actx = null, master = null, noiseBuf = null, muted = false, echoIn = null, reverbIn = null;
+  var masterLevel = 0.78;
   var crowdGain = null, crowdStarted = false;
 
   // Buat impulse response reverb luar ruang (gema sungai & perbukitan)
@@ -818,8 +821,10 @@
     var AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return;
     actx = new AC();
+    // Speaker HP kecil lemah di nada rendah: naikkan volume utama di HP
+    masterLevel = IS_MOBILE ? 1.0 : 0.78;
     master = actx.createGain();
-    master.gain.value = 0.78;
+    master.gain.value = masterLevel;
     var comp = actx.createDynamicsCompressor();
     comp.threshold.value = -10; comp.knee.value = 10; comp.ratio.value = 4;
     comp.attack.value = 0.002; comp.release.value = 0.22;
@@ -1009,6 +1014,28 @@
       type: 'bandpass', f0: rnd(1400, 2200), q: 0.85,
       dur: 0.11, peak: 0.38 * vol, attack: 0.002
     });
+
+    // Dentuman nada tengah: nada rendah (sub) tidak terdengar di speaker HP,
+    // jadi tambahkan hentakan 200-900 Hz yang jelas terdengar di HP.
+    if (IS_MOBILE) {
+      noiseHit(bus, t0, {
+        type: 'bandpass', f0: rnd(480, 680), f1: 210, q: 0.8,
+        dur: 0.24, peak: 0.85 * vol, attack: 0.004, hold: 0.35, holdAt: 0.07
+      });
+      noiseHit(bus, t0, {
+        type: 'bandpass', f0: rnd(760, 980), q: 1.0,
+        dur: 0.12, peak: 0.5 * vol, attack: 0.003
+      });
+      var thump = actx.createOscillator(), thumpG = actx.createGain();
+      thump.type = 'triangle';
+      thump.frequency.setValueAtTime(rnd(190, 230), t0);
+      thump.frequency.exponentialRampToValueAtTime(82, t0 + 0.22);
+      thumpG.gain.setValueAtTime(0.0001, t0);
+      thumpG.gain.exponentialRampToValueAtTime(0.5 * vol, t0 + 0.008);
+      thumpG.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.32);
+      thump.connect(thumpG); thumpG.connect(bus);
+      thump.start(t0); thump.stop(t0 + 0.35);
+    }
 
     var sub = actx.createOscillator(), subG = actx.createGain();
     sub.type = 'sine';
@@ -1250,7 +1277,7 @@
     // Redam suara saat ini juga, termasuk gema yang masih berbunyi
     if (master && actx) {
       master.gain.cancelScheduledValues(actx.currentTime);
-      master.gain.setTargetAtTime(muted ? 0 : 0.78, actx.currentTime, 0.03);
+      master.gain.setTargetAtTime(muted ? 0 : masterLevel, actx.currentTime, 0.03);
     }
     if (bgm) bgm.muted = muted;
   });
@@ -2078,12 +2105,6 @@
       rotateDismiss.addEventListener('click', function () { rotateHint.classList.add('dismissed'); });
     }
 
-    var WISH_TEXTS = {
-      harapan: 'Semoga tahun baru ini penuh cahaya, tawa, dan mimpi yang jadi nyata.',
-      cinta:   'Semoga setiap langkah di tahun baru ini selalu dipenuhi cinta, kehangatan, dan orang-orang terbaik di sisimu.',
-      seru:    'Saatnya petualangan baru yang lebih seru, lebih berani, dan penuh momen tak terlupakan sepanjang tahun!',
-      tenang:  'Semoga hatimu selalu tenang, sehat, dan bahagia dalam setiap musim baru yang menanti di depan.'
-    };
     var WISH_PALS = {
       harapan: GOLD_PAL,
       cinta:   PINK_HEART,
