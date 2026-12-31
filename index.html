@@ -533,7 +533,6 @@
 </div>
 
 <div id="countdown"></div>
-<div id="caption"></div>
 
 <div id="finale">
   <div class="f-top">Selamat Tahun Baru</div>
@@ -584,11 +583,9 @@
   var introEl    = document.getElementById('intro');
   var startBtn   = document.getElementById('startBtn');
   var countEl    = document.getElementById('countdown');
-  var captionEl  = document.getElementById('caption');
   var finaleEl   = document.getElementById('finale');
   var replayBtn  = document.getElementById('replay');
   var muteBtn    = document.getElementById('mute');
-  captionEl.textContent = 'Malam ini langit berpesta untukmu';
 
   /* ============================================================
      KANVAS
@@ -2041,7 +2038,6 @@
     for (var te2 = 0; te2 < textEvents.length; te2++) textEvents[te2].done = false;
     for (var f2 = 0; f2 < fountainRows.length; f2++) fountainRows[f2].done = false;
     for (var fv2 = 0; fv2 < fanVolleys.length; fv2++) fanVolleys[fv2].done = false;
-    captionEl.classList.remove('show');
     finaleEl.classList.remove('show');
     replayBtn.classList.add('hidden');
     ctx.globalCompositeOperation = 'source-over';
@@ -2418,10 +2414,6 @@
           fxx.beginPath(); fxx.arc(ft.x, BANK_Y, baseR, 0, 6.283); fxx.fill();
         }
       }
-
-      // Teks pembuka
-      if (showT >= 0.4 && showT < 5.0) captionEl.classList.add('show');
-      else if (showT >= 5.0) captionEl.classList.remove('show');
 
       // Luncurkan satu roket besar yang langsung meledak menjadi ucapan kembang api
       if (!finaleShown && showT >= FINALE_AT) {
