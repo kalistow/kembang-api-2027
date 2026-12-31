@@ -1151,6 +1151,8 @@
 
   function playBoom(type, strength, x, big) {
     if (muted) return;
+    // Saat ledakan besar, lagu latar diredam sebentar agar dentuman terdengar jelas
+    if (big) duckMusic(strength);
     // Semua ledakan memakai sampel ledakan dari video dengan volume lebih menggelegar
     if (sampleBufs.boom) {
       var bv = (type === 'heart' ? 0.9 : 1) * (0.75 + 2.0 * strength);
@@ -1352,9 +1354,11 @@
      Berkas lagu tidak ikut ditanam (hak cipta). Taruh "fireworks.m4a" di folder ini,
      atau pilih berkas lewat tombol "Pilih lagu dari perangkat". */
   var BGM_OFFSET = 0.0;    // detik: mulai dari pembukaan klip, reff masuk di detik 16,8
-  var BGM_VOL    = 0.5;    // volume lagu (0..1) saat pertunjukan
+  // Volume lagu dibuat lebih rendah agar seimbang dengan dentuman kembang api
+  function bgmVol() { return IS_MOBILE ? 0.26 : 0.32; }
   var bgm        = document.getElementById('bgm');
   var musicFade  = null;
+  var duckTimer  = 0;
 
   function setMusicNote(show) {
     /* catatan musik sudah tidak dipakai, fungsi ini dibiarkan aman */
@@ -1380,8 +1384,20 @@
       bgm.volume = 0;
       var p = bgm.play();
       if (p && p.catch) p.catch(function () { setMusicNote(true); });
-      fadeMusic(BGM_VOL, 900);
+      fadeMusic(bgmVol(), 900);
     } catch (e) { setMusicNote(true); }
+  }
+
+  // Redam lagu latar sesaat saat dentuman besar, lalu naikkan lagi perlahan
+  function duckMusic(strength) {
+    if (!bgm || muted) return;
+    var k = clamp(0.35 + (strength || 1) * 0.05, 0.3, 0.6);
+    try { bgm.volume = Math.min(bgm.volume, bgmVol() * k); } catch (e) {}
+    if (duckTimer) clearTimeout(duckTimer);
+    duckTimer = setTimeout(function () {
+      duckTimer = 0;
+      if (state === 'show' || state === 'countdown') fadeMusic(bgmVol(), 700);
+    }, 260);
   }
 
   function stopMusic() {
@@ -2591,7 +2607,7 @@
         replayBtn.classList.remove('hidden');
         state = 'end';
         if (crowdGain && actx) crowdGain.gain.setTargetAtTime(0.008, actx.currentTime, 1.8);
-        fadeMusic(BGM_VOL * 0.5, 3000);
+        fadeMusic(bgmVol() * 0.5, 3000);
       }
     }
 
