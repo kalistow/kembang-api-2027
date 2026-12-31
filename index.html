@@ -467,7 +467,7 @@
 <body>
 <canvas id="c"></canvas>
 
-<button id="mute" class="hidden" aria-label="Suara"></button>
+<button id="mute" aria-label="Suara"></button>
 
 <audio id="bgm" src="fireworks.m4a" loop preload="auto"></audio>
 
@@ -759,7 +759,7 @@
   /* ============================================================
      SUARA (ledakan, reverb luar ruang, crowd ambience)
      ============================================================ */
-  var actx = null, master = null, noiseBuf = null, muted = false, echoIn = null, reverbIn = null;
+  var actx = null, master = null, noiseBuf = null, muted = false, echoIn = null, reverbIn = null, introBus = null;
   var masterLevel = 0.78;
   var crowdGain = null, crowdStarted = false;
 
@@ -852,6 +852,12 @@
     noiseBuf = actx.createBuffer(1, Math.floor(actx.sampleRate * 2), actx.sampleRate);
     var d = noiseBuf.getChannelData(0);
     for (var i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+
+    // Bus khusus instrumen di halaman awal
+    introBus = actx.createGain();
+    introBus.gain.value = 0;
+    introBus.connect(master);
+    introBus.connect(reverbIn);
 
     // Suara kerumunan penonton jauh di tepi sungai
     startCrowdAmbience();
@@ -1217,6 +1223,124 @@
     g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.16);
     o.connect(g); g.connect(master);
     o.start(t0); o.stop(t0 + 0.2);
+  }
+
+  /* ---------- Instrumen halaman awal (sebelum kejutan) ----------
+     Lonceng (bell) + pad lembut yang mengalun di halaman "HALO". Mulai saat
+     pengguna pertama kali menyentuh halaman awal, berhenti saat pertunjukan dimulai. */
+  var introMusic = { on: false, timer: 0, nextT: 0, step: 0 };
+  var INTRO_BAR = 1.5, INTRO_BEAT = 0.375, INTRO_PHRASE = 6.0;
+  var INTRO_CHORDS = [
+    [130.81, 164.81, 196.00],
+    [110.00, 130.81, 164.81],
+    [87.31, 110.00, 130.81],
+    [98.00, 123.47, 146.83]
+  ];
+  var INTRO_MELODY_A = [
+    659.25, 783.99, 1046.50, 783.99,
+    880.00, 659.25, 880.00, 1046.50,
+    880.00, 698.46, 880.00, 1046.50,
+    987.77, 783.99, 1174.66, 1046.50
+  ];
+  var INTRO_MELODY_B = [
+    783.99, 659.25, 783.99, 1046.50,
+    1046.50, 880.00, 659.25, 880.00,
+    1046.50, 880.00, 698.46, 880.00,
+    1174.66, 1046.50, 987.77, 1046.50
+  ];
+
+  function playBell(freq, t, vol, dur) {
+    if (!actx || muted) return;
+    var out = actx.createGain();
+    out.gain.value = vol;
+    out.connect(introBus || master);
+
+    var o = actx.createOscillator(), g = actx.createGain();
+    o.type = 'sine'; o.frequency.value = freq;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(1, t + 0.008);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g); g.connect(out);
+    o.start(t); o.stop(t + dur + 0.05);
+
+    // Nada atas tipis agar terdengar seperti lonceng / kotak musik
+    var o2 = actx.createOscillator(), g2 = actx.createGain();
+    o2.type = 'triangle'; o2.frequency.value = freq * 2;
+    g2.gain.setValueAtTime(0.0001, t);
+    g2.gain.exponentialRampToValueAtTime(0.26, t + 0.006);
+    g2.gain.exponentialRampToValueAtTime(0.0001, t + dur * 0.55);
+    o2.connect(g2); g2.connect(out);
+    o2.start(t); o2.stop(t + dur + 0.05);
+  }
+
+  function playPad(freqs, t, dur, vol) {
+    if (!actx || muted) return;
+    var out = actx.createGain();
+    out.gain.setValueAtTime(0.0001, t);
+    out.gain.exponentialRampToValueAtTime(vol, t + 0.5);
+    out.gain.setValueAtTime(vol, t + Math.max(0.55, dur - 0.5));
+    out.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+
+    var lp = actx.createBiquadFilter();
+    lp.type = 'lowpass'; lp.frequency.value = 900; lp.Q.value = 0.4;
+    lp.connect(out); out.connect(introBus || master);
+
+    for (var i = 0; i < freqs.length; i++) {
+      for (var d = -1; d <= 1; d += 2) {
+        var o = actx.createOscillator(), g = actx.createGain();
+        o.type = 'triangle';
+        o.frequency.value = freqs[i];
+        o.detune.value = d * 4;
+        g.gain.value = 0.4;
+        o.connect(g); g.connect(lp);
+        o.start(t); o.stop(t + dur + 0.05);
+      }
+    }
+  }
+
+  function scheduleIntroPhrase(t0, step) {
+    for (var c = 0; c < INTRO_CHORDS.length; c++) {
+      playPad(INTRO_CHORDS[c], t0 + c * INTRO_BAR, INTRO_BAR + 0.35, 0.045);
+    }
+    var melody = (step % 2 === 0) ? INTRO_MELODY_A : INTRO_MELODY_B;
+    for (var m = 0; m < melody.length; m++) {
+      playBell(melody[m], t0 + m * INTRO_BEAT, 0.10, 1.1);
+    }
+  }
+
+  function introMusicTick() {
+    if (!introMusic.on || !actx) return;
+    var now = actx.currentTime;
+    while (introMusic.nextT < now + 0.6) {
+      scheduleIntroPhrase(introMusic.nextT, introMusic.step);
+      introMusic.nextT += INTRO_PHRASE;
+      introMusic.step++;
+    }
+  }
+
+  function startIntroMusic() {
+    if (!actx || introMusic.on) return;
+    if (actx.state === 'suspended') actx.resume();
+    introMusic.on = true;
+    introMusic.nextT = actx.currentTime + 0.1;
+    introMusic.step = 0;
+    if (introBus) {
+      introBus.gain.cancelScheduledValues(actx.currentTime);
+      introBus.gain.setValueAtTime(Math.max(0.0001, introBus.gain.value), actx.currentTime);
+      introBus.gain.exponentialRampToValueAtTime(1, actx.currentTime + 0.9);
+    }
+    introMusicTick();
+    introMusic.timer = setInterval(introMusicTick, 250);
+  }
+
+  function stopIntroMusic() {
+    introMusic.on = false;
+    if (introMusic.timer) { clearInterval(introMusic.timer); introMusic.timer = 0; }
+    if (introBus && actx) {
+      introBus.gain.cancelScheduledValues(actx.currentTime);
+      introBus.gain.setValueAtTime(Math.max(0.0001, introBus.gain.value), actx.currentTime);
+      introBus.gain.exponentialRampToValueAtTime(0.0001, actx.currentTime + 0.6);
+    }
   }
 
   /* ---------- Musik latar: Fireworks — Katy Perry ----------
@@ -2077,6 +2201,7 @@
 
   function startShow() {
     if (state === 'countdown') return;
+    stopIntroMusic();
     resetShow();
     startMusic(true);
     last = performance.now();
@@ -2158,6 +2283,7 @@
         chip.addEventListener('click', function () {
           initAudio();
           if (actx && actx.state === 'suspended') actx.resume();
+          startIntroMusic();
           Array.prototype.forEach.call(moodRow.children, function (c) { c.classList.remove('active'); });
           chip.classList.add('active');
           letterReply.textContent = mo.text;
@@ -2207,6 +2333,7 @@
       letterOpen.addEventListener('click', function () {
         initAudio();
         if (actx && actx.state === 'suspended') actx.resume();
+        startIntroMusic();
         openLetter(!letterEl.classList.contains('open'));
       });
       if (cardClose) cardClose.addEventListener('click', function () { openLetter(false); });
@@ -2236,6 +2363,9 @@
     // Sentuh/klik area kosong di layar intro untuk memercikkan kembang api mini
     introEl.addEventListener('pointerdown', function (e) {
       if (e.target.closest('button, input')) return;
+      initAudio();
+      if (actx && actx.state === 'suspended') actx.resume();
+      startIntroMusic();
       var px = e.clientX, py = e.clientY;
       var pal = WISH_PALS[activeWish] || GOLD_PAL;
       var cnt = IS_MOBILE ? 18 : 28;
